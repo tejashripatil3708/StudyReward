@@ -2,6 +2,7 @@ package com.example.studyreward
 
 import java.io.File
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.app.AppOpsManager
@@ -286,334 +287,866 @@ val STUDY_TIPS = listOf(
 
 data class MascotChatMessage(val isUser: Boolean, val text: String, val time: String)
 
-fun generateMascotAIAnswer(query: String, mascotName: String): String {
-    val q = query.lowercase().trim()
-    return when {
-        q.contains("mitochondria") || q.contains("powerhouse") ->
-            "Mitochondria are known as the **powerhouse of the cell**! ⚡\n\n" +
-            "• **What they do**: They produce **ATP** (adenosine triphosphate), which is the usable chemical energy currency for our cells via cellular respiration.\n" +
-            "• **Key parts**: Outer membrane, highly folded inner membrane (**cristae** to increase surface area), and the central matrix containing its own mitochondrial DNA!\n\n" +
-            "Keep fueling your brain with energy, just like mitochondria do! You're doing awesome! 🌸"
+fun cleanQueryForSearch(raw: String): String {
+    var s = raw.trim()
+        .replace(Regex("[?!.]+$"), "")
+        .trim()
+    val prefixes = listOf(
+        "can you explain ", "could you explain ", "please explain ", "explain to me ", "explain ",
+        "what is the meaning of ", "what is meant by ", "what are the ", "what are ", "what is a ",
+        "what is an ", "what is ", "what's ", "who is ", "who was ", "who were ",
+        "how does ", "how do ", "how is ", "how to ", "why does ", "why do ", "why is ",
+        "tell me about ", "define ", "meaning of ", "describe ", "summarize ", "elaborate on "
+    )
+    var changed = true
+    while (changed) {
+        changed = false
+        val low = s.lowercase()
+        for (p in prefixes) {
+            if (low.startsWith(p)) {
+                s = s.substring(p.length).trim()
+                changed = true
+                break
+            }
+        }
+    }
+    return s.trim()
+}
 
-        q.contains("feynman") ->
-            "The **Feynman Technique** is the #1 way to truly understand any hard topic! 🧠✨\n\n" +
-            "1. **Pick a concept**: Write the topic name at the top of a blank page.\n" +
-            "2. **Teach it to a 10-year-old**: Explain it in simple, jargon-free words as if teaching someone else.\n" +
-            "3. **Identify your knowledge gaps**: Whenever you get stuck or use complicated terms, go back to your notes and re-read.\n" +
-            "4. **Simplify & use analogies**: Connect it to everyday life!\n\n" +
-            "If you can't explain it simply, you don't understand it well enough yet! Try teaching it to me, $mascotName! 🐾"
+fun evalArithmeticExpression(expr: String): Double? {
+    val clean = expr.replace(" ", "")
+        .replace("\u00d7", "*").replace("\u00f7", "/")
+        .replace("x", "*").replace("X", "*")
+    if (clean.isEmpty() || !clean.all { it.isDigit() || it in "+-*/^()." }) return null
 
-        q.contains("active recall") || q.contains("memoriz") || q.contains("remember") ->
-            "Here is the secret to super-memory: **Active Recall & Spaced Repetition**! 📚💡\n\n" +
-            "• **Don't just re-read**: Passive re-reading is a trap! Close your book and write down everything you remember on a blank sheet (the *Blurting Method*).\n" +
-            "• **Test yourself**: Use flashcards, quiz questions, or chapter-end problems.\n" +
-            "• **Spaced Repetition intervals**: Review after 1 day, then 3 days, then 7 days, then 14 days. This flattens the *Ebbinghaus Forgetting Curve*!\n\n" +
-            "Give it a try right after this study session! I'm cheering for you! (｡♥‿♥｡)"
+    val parser = object {
+        var pos = 0
 
-        q.contains("pomodoro") ->
-            "The **Pomodoro Technique** keeps your brain fresh and prevents burnout! 🍅✨\n\n" +
-            "• **Classic**: 25 min deep focus ➔ 5 min short break.\n" +
-            "• **After 4 rounds**: Take a longer 15–30 min break to recharge.\n" +
-            "• **Pro tip**: StudyReward has built-in Pomodoro timers in Settings > Focus & Breaks! You can customize round lengths to match your natural attention span! 🌸"
+        fun parsePrimary(): Double {
+            if (pos < clean.length && clean[pos] == '(') {
+                pos++
+                val v = parseExpr()
+                if (pos < clean.length && clean[pos] == ')') pos++
+                return v
+            }
+            val start = pos
+            while (pos < clean.length && (clean[pos].isDigit() || clean[pos] == '.')) pos++
+            if (start == pos) throw IllegalArgumentException("Bad token")
+            return clean.substring(start, pos).toDouble()
+        }
 
-        q.contains("quadratic") || q.contains("formula") && (q.contains("math") || q.contains("root")) ->
-            "Here is the standard **Quadratic Formula**! 📐✨\n\n" +
-            "For any equation in the form: **ax² + bx + c = 0**\n\n" +
-            "The roots are:\n" +
-            "**x = (-b ± √(b² - 4ac)) / (2a)**\n\n" +
-            "• **Discriminant (D = b² - 4ac)**:\n" +
-            "  - If D > 0: Two distinct real roots.\n" +
-            "  - If D = 0: One repeated real root.\n" +
-            "  - If D < 0: Two complex conjugate roots!\n\n" +
-            "You've got the math magic in you! Solve one problem right now to lock it in! 🚀"
+        fun parsePower(): Double {
+            var x = parsePrimary()
+            while (pos < clean.length && clean[pos] == '^') {
+                pos++
+                val p = parseFactor()
+                x = Math.pow(x, p)
+            }
+            return x
+        }
 
-        q.contains("photosynthesis") ->
-            "Here is **Photosynthesis** broken down simply! 🌱☀️\n\n" +
-            "• **Equation**: 6CO₂ + 6H₂O + Sunlight ➔ C₆H₁₂O₆ (Glucose) + 6O₂\n" +
-            "• **Where it happens**: Inside **chloroplasts** (using the green pigment chlorophyll).\n" +
-            "• **Two stages**:\n" +
-            "  1. *Light-dependent reactions*: In thylakoid membranes; water is split, oxygen is released, producing ATP and NADPH.\n" +
-            "  2. *Calvin Cycle (Light-independent)*: In the stroma; carbon dioxide is fixed into glucose sugar!\n\n" +
-            "Plants work hard making food, just like you working hard studying! 🌿"
+        fun parseFactor(): Double {
+            return when {
+                pos < clean.length && clean[pos] == '+' -> { pos++; parseFactor() }
+                pos < clean.length && clean[pos] == '-' -> { pos++; -parseFactor() }
+                else -> parsePower()
+            }
+        }
 
-        q.contains("newton") || (q.contains("law") && q.contains("motion")) ->
-            "Here are **Newton's 3 Laws of Motion**! 🍎🚀\n\n" +
-            "1. **Inertia**: An object stays at rest or in uniform motion unless acted upon by a net external force.\n" +
-            "2. **F = ma**: Acceleration is directly proportional to net force and inversely proportional to mass.\n" +
-            "3. **Action & Reaction**: For every action, there is an equal and opposite reaction!\n\n" +
-            "Your study effort right now = positive force pushing your future forward! 💫"
+        fun parseTerm(): Double {
+            var x = parseFactor()
+            while (pos < clean.length) {
+                when (clean[pos]) {
+                    '*' -> { pos++; x *= parseFactor() }
+                    '/' -> {
+                        pos++
+                        val d = parseFactor()
+                        if (d == 0.0) throw ArithmeticException("Div0")
+                        x /= d
+                    }
+                    else -> break
+                }
+            }
+            return x
+        }
 
-        q.contains("schedule") || q.contains("routine") || q.contains("plan") ->
-            "Here is a balanced, high-focus study routine for today! ⏰🌸\n\n" +
-            "• **Block 1 (Deep Work, 90m)**: Tackle your hardest subject first (e.g. Math or Physics) while your brain is fresh.\n" +
-            "• **Rest (15m)**: Stretch, drink water, take a walk away from screens.\n" +
-            "• **Block 2 (Practice & Problems, 60m)**: Solve questions, past papers, or flashcards.\n" +
-            "• **Block 3 (Revision, 30m)**: Summarize key formulas and notes.\n\n" +
-            "Remember to reward yourself with screen time after! You deserve it! 🎮🍬"
+        fun parseExpr(): Double {
+            var x = parseTerm()
+            while (pos < clean.length) {
+                when (clean[pos]) {
+                    '+' -> { pos++; x += parseTerm() }
+                    '-' -> { pos++; x -= parseTerm() }
+                    else -> break
+                }
+            }
+            return x
+        }
+    }
 
-        q.contains("motivat") || q.contains("tired") || q.contains("burnout") || q.contains("exhaust") || q.contains("stress") || q.contains("give up") ->
-            "Hey cutie, take a deep breath. Inhale... exhale. 🌸💖\n\n" +
-            "You have survived 100% of your hardest days so far. You don't have to be perfect; you just have to show up for the next 15 minutes!\n\n" +
-            "• Drink a glass of cold water.\n" +
-            "• Do a quick 2-minute stretch.\n" +
-            "• Remember *why* you started this journey.\n\n" +
-            "I believe in you with all my little mascot heart! I'm sitting right here studying with you. Let's do this together! (｡♥‿♥｡) ✨"
-
-        q.contains("procrastinat") || q.contains("distract") || q.contains("focus") ->
-            "Here is the **2-Minute Rule to beat procrastination**: ⚡\n\n" +
-            "Tell yourself: *'I am only going to study for 2 minutes. If I still want to stop, I can.'*\n" +
-            "90% of the battle is just starting! Once your brain enters the flow state, momentum takes over.\n\n" +
-            "Put your phone face down, take out one pen, and open page 1. I am watching you, let's go! 🐾👀"
-
-        else ->
-            "That is an interesting question about \"$query\"! 🌟\n\n" +
-            "• **Key Concept**: When studying this, always start with the fundamental definition, write down the core formula/keywords, and work through 2 practice examples.\n" +
-            "• **Study tip**: Try summarizing this concept in exactly 3 bullet points in your notebook.\n" +
-            "• **Need more details?** You can also add your free Google Gemini API key in Settings > Study Buddy AI to get full real-time answers for any complex college topic!\n\n" +
-            "$mascotName is always here cheering you on! Let's keep studying! 🌸✨"
+    return try {
+        val v = parser.parseExpr()
+        if (parser.pos == clean.length && !v.isNaN() && !v.isInfinite()) v else null
+    } catch (_: Exception) {
+        null
     }
 }
 
-// Smart Arithmetic Solver for AI
+fun fmtNum(d: Double): String {
+    return if (kotlin.math.abs(d - kotlin.math.round(d)) < 1e-9) {
+        kotlin.math.round(d).toLong().toString()
+    } else {
+        "%.4f".format(java.util.Locale.US, d).trimEnd('0').trimEnd('.')
+    }
+}
+
 fun solveMathExpression(raw: String): String? {
     val q = raw.lowercase().trim()
         .replace("what is", "").replace("what's", "")
         .replace("calculate", "").replace("solve", "")
-        .replace("evaluate", "").replace("?", "").replace("=", "").trim()
+        .replace("evaluate", "").replace("?", "").trim()
 
-    // Match percentage: e.g. "15% of 200" or "20 percent of 50"
-    val pctRegex = Regex("""(\d+(?:\.\d+)?)\s*(?:%|percent)\s*of\s*(\d+(?:\.\d+)?)""")
-    pctRegex.find(q)?.let {
+    // 1. Quadratic equations like x^2 - 5x + 6 = 0 or 2x^2 + 3x - 2 = 0
+    val quadRegex = Regex("""(-?\d*\.?\d*)x\^2\s*([+\-]\s*\d*\.?\d*)?x?\s*([+\-]\s*\d+\.?\d*)?\s*=\s*0""")
+    quadRegex.find(q.replace(" ", ""))?.let { m ->
+        val aStr = m.groupValues[1]
+        val a = when (aStr) { "", "+" -> 1.0; "-" -> -1.0; else -> aStr.toDoubleOrNull() ?: return@let }
+        val bRaw = m.groupValues[2]
+        val b = when (bRaw) { "", "+" -> if (m.value.contains("x=") || m.value.contains("x+") || m.value.contains("x-")) 1.0 else 0.0; "-" -> -1.0; else -> bRaw.toDoubleOrNull() ?: 0.0 }
+        val c = m.groupValues[3].toDoubleOrNull() ?: 0.0
+        if (a != 0.0) {
+            val d = b * b - 4 * a * c
+            val sb = StringBuilder("**Quadratic Solution Step-by-Step:**\n\n")
+            sb.append("Equation: **${fmtNum(a)}x\u00b2 ${if (b >= 0) "+" else "-"} ${fmtNum(kotlin.math.abs(b))}x ${if (c >= 0) "+" else "-"} ${fmtNum(kotlin.math.abs(c))} = 0**\n")
+            sb.append("1. Discriminant D = b\u00b2 - 4ac = (${fmtNum(b)})\u00b2 - 4(${fmtNum(a)})(${fmtNum(c)}) = **${fmtNum(d)}**\n")
+            when {
+                d > 0 -> {
+                    val r1 = (-b + Math.sqrt(d)) / (2 * a)
+                    val r2 = (-b - Math.sqrt(d)) / (2 * a)
+                    sb.append("2. Since D > 0, two real roots:\n")
+                    sb.append("   x\u2081 = **${fmtNum(r1)}**,  x\u2082 = **${fmtNum(r2)}**")
+                }
+                d == 0.0 -> {
+                    val r = -b / (2 * a)
+                    sb.append("2. Since D = 0, one repeated root:\n   x = **${fmtNum(r)}**")
+                }
+                else -> {
+                    val real = -b / (2 * a)
+                    val imag = Math.sqrt(-d) / (2 * a)
+                    sb.append("2. Since D < 0, complex roots:\n   x = **${fmtNum(real)} \u00b1 ${fmtNum(imag)}i**")
+                }
+            }
+            return sb.toString()
+        }
+    }
+
+    // 2. Linear Equation: ax + b = c
+    val linRegex = Regex("""(-?\d*\.?\d*)x\s*([+\-]\s*\d+(?:\.\d+)?)?\s*=\s*(-?\d+(?:\.\d+)?)""")
+    linRegex.find(q.replace(" ", ""))?.let { m ->
+        val aStr = m.groupValues[1]
+        val a = when (aStr) { "", "+" -> 1.0; "-" -> -1.0; else -> aStr.toDoubleOrNull() ?: return@let }
+        val b = m.groupValues[2].toDoubleOrNull() ?: 0.0
+        val c = m.groupValues[3].toDoubleOrNull() ?: return@let
+        if (a != 0.0) {
+            val rhs = c - b
+            val x = rhs / a
+            return "**Step-by-Step Linear Equation:**\n" +
+                    "1. Given: `${m.value}`\n" +
+                    "2. Isolate x term: `${fmtNum(a)}x = ${fmtNum(c)} ${if (b >= 0) "-" else "+"} ${fmtNum(kotlin.math.abs(b))} = ${fmtNum(rhs)}`\n" +
+                    "3. Divide by ${fmtNum(a)}: **x = ${fmtNum(x)}**"
+        }
+    }
+
+    // 3. Percentage: "15% of 240"
+    Regex("""(\d+(?:\.\d+)?)\s*(?:%|percent)\s*of\s*(\d+(?:\.\d+)?)""").find(q)?.let {
         val p = it.groupValues[1].toDoubleOrNull()
         val total = it.groupValues[2].toDoubleOrNull()
         if (p != null && total != null) {
             val res = (p / 100.0) * total
-            val formatted = if (res % 1.0 == 0.0) res.toLong().toString() else "%.2f".format(res)
-            return "$p% of $total = $formatted"
+            return "**$p% of $total = ${fmtNum(res)}**\n\nStep: ($p \u00f7 100) \u00d7 $total = ${fmtNum(res)}"
         }
     }
 
-    // Match simple binary math operations: 2+2, 15*8, 100/4, 25-9, 2^8
-    val mathRegex = Regex("""(-?\d+(?:\.\d+)?)\s*([\+\-\*/xX\^])\s*(-?\d+(?:\.\d+)?)""")
-    mathRegex.find(q)?.let {
-        val a = it.groupValues[1].toDoubleOrNull()
-        val op = it.groupValues[2]
-        val b = it.groupValues[3].toDoubleOrNull()
-        if (a != null && b != null) {
-            val res = when (op) {
-                "+" -> a + b
-                "-" -> a - b
-                "*", "x", "X" -> a * b
-                "/" -> if (b != 0.0) a / b else null
-                "^" -> Math.pow(a, b)
-                else -> null
-            }
-            if (res != null) {
-                val formatted = if (res % 1.0 == 0.0) res.toLong().toString() else "%.4f".format(res).trimEnd('0').trimEnd('.')
-                return "$raw = $formatted"
-            }
-        }
-    }
-
-    // Match square root: sqrt(144) or square root of 64
-    val sqrtRegex = Regex("""(?:sqrt|square root of)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?""")
-    sqrtRegex.find(q)?.let {
+    // 4. Square root
+    Regex("""(?:sqrt|square root of)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?""").find(q)?.let {
         val n = it.groupValues[1].toDoubleOrNull()
         if (n != null && n >= 0) {
-            val res = Math.sqrt(n)
-            val formatted = if (res % 1.0 == 0.0) res.toLong().toString() else "%.4f".format(res).trimEnd('0').trimEnd('.')
-            return "Square root of $n = $formatted"
+            return "**\u221a$n = ${fmtNum(Math.sqrt(n))}**"
+        }
+    }
+
+    // 5. Factorial: 5!
+    Regex("""^(\d{1,2})!$""").find(q)?.let {
+        val n = it.groupValues[1].toIntOrNull()
+        if (n != null && n in 0..20) {
+            var fact = 1L
+            for (i in 2..n) fact *= i
+            return "**$n! = $fact**"
+        }
+    }
+
+    // 6. Basic trig in degrees
+    Regex("""^(sin|cos|tan)\s*\(?\s*(-?\d+(?:\.\d+)?)\s*(?:deg|degrees|\u00b0)?\s*\)?$""").find(q)?.let {
+        val fn = it.groupValues[1]
+        val deg = it.groupValues[2].toDoubleOrNull()
+        if (deg != null) {
+            val rad = Math.toRadians(deg)
+            val res = when (fn) {
+                "sin" -> Math.sin(rad)
+                "cos" -> Math.cos(rad)
+                else -> Math.tan(rad)
+            }
+            return "**$fn($deg\u00b0) = ${fmtNum(res)}**"
+        }
+    }
+
+    // 7. Unit conversions
+    Regex("""(-?\d+(?:\.\d+)?)\s*(km|m|cm|kg|g|c|celsius|f|fahrenheit|hr|hrs|hour|hours)\s*(?:to|in)\s*(km|m|cm|kg|g|c|celsius|f|fahrenheit|min|mins|minutes)""").find(q)?.let {
+        val v = it.groupValues[1].toDoubleOrNull() ?: return@let
+        val from = it.groupValues[2]
+        val to = it.groupValues[3]
+        val converted: Pair<Double, String>? = when {
+            from == "km" && to == "m" -> (v * 1000.0) to "meters"
+            from == "m" && to == "cm" -> (v * 100.0) to "cm"
+            from == "m" && to == "km" -> (v / 1000.0) to "km"
+            from == "kg" && to == "g" -> (v * 1000.0) to "grams"
+            (from == "c" || from == "celsius") && (to == "f" || to == "fahrenheit") -> (v * 9.0 / 5.0 + 32.0) to "\u00b0F"
+            (from == "f" || from == "fahrenheit") && (to == "c" || to == "celsius") -> ((v - 32.0) * 5.0 / 9.0) to "\u00b0C"
+            from.startsWith("h") && to.startsWith("min") -> (v * 60.0) to "minutes"
+            else -> null
+        }
+        if (converted != null) return "**${fmtNum(v)} $from = ${fmtNum(converted.first)} ${converted.second}**"
+    }
+
+    // 8. Full multi-operator / bracket expression
+    val stripped = q.replace("=", "").trim()
+    if (stripped.any { it in "+-*/^()" }) {
+        evalArithmeticExpression(stripped)?.let { res ->
+            return "**$stripped = ${fmtNum(res)}**"
         }
     }
 
     return null
 }
 
-fun smartLocalAIAnswer(query: String, mascotName: String): String {
-    val q = query.lowercase().trim()
+fun curatedTopicBank(topicLower: String, mascotName: String): String? {
+    return when {
+        topicLower.contains("mitochondria") || topicLower.contains("powerhouse") ->
+            "**Mitochondria — Powerhouse of the Cell** \u26a1\n\n" +
+            "\u2022 **Main Job**: Produces **ATP** (cell energy currency) via aerobic cellular respiration.\n" +
+            "\u2022 **Key Parts**: Smooth outer membrane, folded inner membrane (**cristae** — maximizes surface area), and **matrix** (Krebs cycle happens here + holds mitochondrial DNA!)."
 
-    // 1. Check math expressions first (e.g. 2+2, 15*8, 15% of 200)
-    solveMathExpression(query)?.let { return "$it\n\nNeed me to explain how to solve similar problems step-by-step?" }
+        topicLower.contains("photosynthesis") ->
+            "**Photosynthesis (Plants Making Glucose)** 🌱\n\n" +
+            "\u2022 **Balanced Equation**: `6CO\u2082 + 6H\u2082O + Sunlight \u2192 C\u2086H\u2081\u2082O\u2086 + 6O\u2082`\n" +
+            "\u2022 **Light Reaction** (Thylakoids): Splits H\u2082O, releases O\u2082, makes ATP + NADPH.\n" +
+            "\u2022 **Calvin Cycle / Dark Reaction** (Stroma): Fixes CO\u2082 into glucose sugar."
 
-    // 2. Natural Greetings & Chat
-    if (q in listOf("hey", "hello", "hi", "heya", "yo", "sup", "greetings")) {
-        return "Hey there! Ready to get some quality focus time in? Tell me what subject or concept you're studying right now, and let's tackle it together!"
-    }
-    if (q.contains("how are you") || q.contains("how r u")) {
-        return "I'm feeling energized and ready to help you study! How is your day going? What can we work on?"
-    }
-    if (q.contains("who are you") || q.contains("what are you") || q.contains("your name")) {
-        return "I'm $mascotName, your personal AI study companion in StudyReward! I can solve math, break down complex topics using the Feynman technique, explain formulas, and help you stay focused."
-    }
-    if (q.contains("what can you do") || q.contains("help me with")) {
-        return "Here is what I can do for you:\n" +
-                "• Solve arithmetic and formulas (try typing 2+2 or 15*8)\n" +
-                "• Explain concepts in Physics, Biology, Chemistry, Math, and Coding\n" +
-                "• Share study techniques like Feynman and Pomodoro\n" +
-                "• Give you a motivational push when you're feeling sluggish!"
-    }
-    if (q.contains("joke") || q.contains("funny")) {
-        return "Why did the student eat their homework?\n\nBecause their teacher told them it was a piece of cake! Now back to studying!"
-    }
+        topicLower.contains("cellular respiration") || topicLower.contains("glycolysis") || topicLower.contains("krebs") ->
+            "**Cellular Respiration Overview** 🔋\n\n" +
+            "\u2022 **Equation**: `C\u2086H\u2081\u2082O\u2086 + 6O\u2082 \u2192 6CO\u2082 + 6H\u2082O + ~36-38 ATP`\n" +
+            "\u2022 **3 Stages**: 1) **Glycolysis** (cytoplasm, 2 ATP) \u2192 2) **Krebs Cycle** (matrix, 2 ATP + NADH) \u2192 3) **Electron Transport Chain** (cristae, ~32-34 ATP)."
 
-    // 3. Subject-specific explanations
-    if (q.contains("photosynthesis")) {
-        return "**Photosynthesis** is how plants convert sunlight into energy:\n\n" +
-                "• **Formula**: 6CO₂ + 6H₂O + Sunlight ➔ C₆H₁₂O₆ (Glucose) + 6O₂ (Oxygen)\n" +
-                "• **Light Reactions**: Occur in the thylakoid membranes, splitting water and generating ATP + NADPH.\n" +
-                "• **Calvin Cycle (Dark Reactions)**: Occurs in the stroma, using that ATP to synthesize glucose from CO₂."
-    }
-    if (q.contains("newton") && (q.contains("law") || q.contains("first") || q.contains("second") || q.contains("third"))) {
-        return "**Newton's Three Laws of Motion**:\n\n" +
-                "1. **Inertia**: An object stays at rest or in uniform motion unless acted upon by a net external force.\n" +
-                "2. **F = ma**: Net force equals mass times acceleration.\n" +
-                "3. **Action & Reaction**: For every action, there is an equal and opposite reaction."
-    }
-    if (q.contains("quadratic") || q.contains("-b")) {
-        return "**The Quadratic Formula** solves equations of the form ax² + bx + c = 0:\n\n" +
-                "**x = (-b ± √(b² - 4ac)) / (2a)**\n\n" +
-                "• If b² - 4ac > 0: Two distinct real roots.\n" +
-                "• If b² - 4ac = 0: One repeated real root.\n" +
-                "• If b² - 4ac < 0: Two complex / imaginary roots."
-    }
-    if (q.contains("ohm") || q.contains("v=ir") || q.contains("resistance")) {
-        return "**Ohm's Law**: **V = I × R**\n\n" +
-                "• **V** = Voltage (Volts)\n" +
-                "• **I** = Current (Amperes)\n" +
-                "• **R** = Resistance (Ohms Ω)\n\n" +
-                "Voltage pushes the electrical charge, current is the flow rate, and resistance opposes that flow!"
-    }
-    if (q.contains("mitochondria") || q.contains("powerhouse")) {
-        return "**Mitochondria** are the powerhouses of the cell! They generate ATP through cellular respiration to fuel all cellular activities."
-    }
-    if (q.contains("feynman")) {
-        return "**The Feynman Technique**:\n1. Choose a concept.\n2. Explain it in plain words to a 10-year-old.\n3. Identify gaps where you relied on jargon.\n4. Review and simplify with analogies!"
-    }
-    if (q.contains("pomodoro")) {
-        return "**Pomodoro Technique**: 25 minutes of deep distraction-free focus, followed by a 5-minute break. After 4 rounds, take a 15-20 minute long break."
-    }
-    if (q.contains("procrastinat") || q.contains("lazy") || q.contains("not feel like")) {
-        return "Procrastination is an emotional barrier, not a time management problem!\n\n" +
-                "**Use the 2-Minute Rule**: Commit to studying for just 2 minutes. Open the book, write one sentence. Starting is 80% of the battle!"
-    }
+        topicLower.contains("dna") || topicLower.contains("rna") || topicLower.contains("replication") ->
+            "**DNA vs RNA (Molecular Biology Quick Sheet)** 🧬\n\n" +
+            "\u2022 **DNA**: Double-stranded helix, Deoxyribose sugar, Bases: **A-T, G-C**. Stores permanent genetic code.\n" +
+            "\u2022 **RNA**: Single-stranded, Ribose sugar, Bases: **A-U, G-C** (Uracil instead of Thymine). Translates genetic instructions into proteins."
 
-    return "That's an interesting question about \"" + query.take(40) + "\"!\n\n" +
-            "To break this down simply: identify the core principles first, relate it to something you already know, and practice applying it with an example problem. What specific part can I explain in more detail?"
+        topicLower.contains("mitosis") || topicLower.contains("meiosis") ->
+            "**Mitosis vs Meiosis** 🔬\n\n" +
+            "\u2022 **Mitosis** (PMAT): Growth & repair. 1 parent cell \u2192 **2 identical diploid (2n)** daughter cells.\n" +
+            "\u2022 **Meiosis**: Gamete (egg/sperm) formation. 1 parent cell \u2192 **4 genetically unique haploid (n)** cells via crossing over."
+
+        topicLower.contains("newton") ->
+            "**Newton's Three Laws of Motion** 🚀\n\n" +
+            "1. **Inertia**: Objects stay at rest or uniform velocity unless acted on by a net external force.\n" +
+            "2. **Momentum & Force (`F = ma`)**: Net force equals mass times acceleration.\n" +
+            "3. **Action-Reaction**: Every action force produces an equal and opposite reaction force."
+
+        topicLower.contains("thermodynamic") || topicLower.contains("entropy") ->
+            "**Laws of Thermodynamics (Exam Cheat Sheet)** 🔥\n\n" +
+            "\u2022 **0th Law**: Thermal equilibrium (defines Temperature).\n" +
+            "\u2022 **1st Law (`\u0394U = Q - W`)**: Conservation of energy.\n" +
+            "\u2022 **2nd Law**: Heat naturally flows hot \u2192 cold; entropy always increases in spontaneous processes."
+
+        topicLower.contains("ohm") || topicLower.contains("kirchhoff") || topicLower.contains("circuit") ->
+            "**Electricity & Circuit Core Laws** \u26a1\n\n" +
+            "\u2022 **Ohm's Law**: `V = I \u00d7 R` (Voltage = Current \u00d7 Resistance).\n" +
+            "\u2022 **Power**: `P = V\u00b7I = I\u00b2R = V\u00b2/R`.\n" +
+            "\u2022 **Series**: Same current, `R_eq = R\u2081 + R\u2082`.\n" +
+            "\u2022 **Parallel**: Same voltage, `1/R_eq = 1/R\u2081 + 1/R\u2082`."
+
+        topicLower.contains("quadratic") ->
+            "**Quadratic Formula & Discriminant** 📐\n\n" +
+            "For `ax\u00b2 + bx + c = 0`: **x = (-b \u00b1 \u221a(b\u00b2 - 4ac)) / 2a**\n" +
+            "\u2022 Sum of roots = `-b/a`, Product of roots = `c/a`.\n" +
+            "\u2022 Tip: Type an equation like `x^2 - 5x + 6 = 0` and I'll solve it step-by-step!"
+
+        topicLower.contains("derivative") || topicLower.contains("differentiat") || topicLower.contains("calculus") ->
+            "**Calculus Differentiation & Integration Cheat Sheet** \u222b\n\n" +
+            "\u2022 **Power Rule**: `d/dx(x\u207f) = n\u00b7x\u207f\u207b\u00b9`  |  `\u222bx\u207f dx = x\u207f\u207a\u00b9/(n+1) + C`\n" +
+            "\u2022 **Trig**: `d/dx(sin x) = cos x`, `d/dx(cos x) = -sin x`, `d/dx(tan x) = sec\u00b2x`\n" +
+            "\u2022 **Chain Rule**: `d/dx[f(g(x))] = f'(g(x)) \u00b7 g'(x)`"
+
+        topicLower.contains("trigonometr") || (topicLower.contains("sin") && topicLower.contains("cos")) ->
+            "**Trigonometry Essential Identities** 📏\n\n" +
+            "\u2022 `sin\u00b2\u03b8 + cos\u00b2\u03b8 = 1`  |  `1 + tan\u00b2\u03b8 = sec\u00b2\u03b8`\n" +
+            "\u2022 `sin(2\u03b8) = 2 sin\u03b8 cos\u03b8`  |  `cos(2\u03b8) = cos\u00b2\u03b8 - sin\u00b2\u03b8`"
+
+        topicLower.contains("mole") || topicLower.contains("molarity") || topicLower.contains("stoichiometr") ->
+            "**Mole Concept & Concentration Formulas** \u2697\ufe0f\n\n" +
+            "\u2022 `Moles (n) = Given Mass / Molar Mass = N / (6.022 \u00d7 10\u00b2\u00b3)`\n" +
+            "\u2022 **Molarity (M)** = Moles of solute / Volume of solution (in Liters)\n" +
+            "\u2022 **Ideal Gas Law**: `PV = nRT` (`R = 0.0821 L\u00b7atm/mol\u00b7K`)"
+
+        topicLower.contains("organic") || topicLower.contains("iupac") || topicLower.contains("alkane") ->
+            "**Organic Chemistry Basics** 🧪\n\n" +
+            "\u2022 **Alkanes**: Single C-C bonds (saturated).\n" +
+            "\u2022 **Alkenes**: Double C=C bonds.\n" +
+            "\u2022 **SN1 vs SN2**: SN1 is 2-step (carbocation, 3\u00b0 fastest); SN2 is 1-step backside attack (1\u00b0 fastest)."
+
+        topicLower.contains("big o") || topicLower.contains("time complexity") || topicLower.contains("data structure") ->
+            "**Algorithms & Big-O Complexity Guide** 💻\n\n" +
+            "\u2022 **O(1)** Constant: HashMap lookup, array index.\n" +
+            "\u2022 **O(log n)** Logarithmic: Binary Search.\n" +
+            "\u2022 **O(n log n)** Linearithmic: Merge Sort, Quick Sort (avg).\n" +
+            "\u2022 **O(n\u00b2)** Quadratic: Nested loops (Bubble/Insertion sort)."
+
+        topicLower.contains("feynman") ->
+            "**The Feynman Technique (Deep Understanding)** 🧠\n\n" +
+            "1. Pick a concept & write its title on a blank page.\n" +
+            "2. Explain it aloud or write it as if teaching a 10-year-old (zero jargon).\n" +
+            "3. Spot where you get stuck \u2192 go back to your textbook.\n" +
+            "4. Simplify using real-life analogies!"
+
+        topicLower.contains("pomodoro") ->
+            "**Pomodoro Focus Method** \u23f1\ufe0f\n\n" +
+            "\u2022 **25m** pure single-task study \u2192 **5m** screen-free stretch break.\n" +
+            "\u2022 After 4 rounds, take a **15-30m** recharge break.\n" +
+            "\u2022 Tip: Turn on StudyReward's Pomodoro mode in Settings > Focus & Breaks!"
+
+        topicLower.contains("active recall") || topicLower.contains("memoriz") || topicLower.contains("forget") ->
+            "**Active Recall & Spaced Repetition** 📖\n\n" +
+            "\u2022 Stop passively re-reading! Close the book and do the **Blurting Method** (write everything you remember on blank paper, then fill gaps in red pen).\n" +
+            "\u2022 Review intervals: **Day 1 \u2192 Day 3 \u2192 Day 7 \u2192 Day 14**."
+
+        topicLower.contains("procrastinat") || topicLower.contains("lazy") || topicLower.contains("motivat") || topicLower.contains("tired") || topicLower.contains("stress") ->
+            "**Beat Procrastination (The 2-Minute Reset)** 🔥\n\n" +
+            "\u2022 Commit to **just 2 minutes** or **1 single problem**.\n" +
+            "\u2022 Put your phone out of arm's reach, take 3 deep breaths, and press Play on the timer. Starting kills the anxiety — $mascotName has your back!"
+
+        else -> null
+    }
+}
+
+fun extractRecentTopic(history: List<MascotChatMessage>): String? {
+    val followUpWords = setOf(
+        "simpler", "simple", "easy", "easier", "example", "examples", "more", "detail", "details",
+        "why", "how", "quiz", "test", "summarize", "summary", "bullets", "points", "hindi", "hinglish",
+        "again", "confused", "explain simpler", "more details", "give example", "quiz me", "eli5", "elaborate"
+    )
+    for (msg in history.reversed()) {
+        if (msg.isUser) {
+            val cleaned = cleanQueryForSearch(msg.text).lowercase()
+            if (cleaned.length >= 3 && cleaned !in followUpWords &&
+                !cleaned.contains("simpler") && !cleaned.contains("quiz me") &&
+                !cleaned.contains("more detail") && !cleaned.contains("give example") &&
+                !cleaned.contains("progress") && !cleaned.contains("plan")) {
+                return cleanQueryForSearch(msg.text)
+            }
+        }
+    }
+    return null
+}
+
+fun fetchWikipediaStudyExtract(topic: String, simpleMode: Boolean, maxSentences: Int): Pair<String, String>? {
+    val domain = if (simpleMode) "simple.wikipedia.org" else "en.wikipedia.org"
+    val cleanTopic = topic.trim()
+    if (cleanTopic.isBlank()) return null
+
+    val searchUrl = "https://$domain/w/api.php?action=query&list=search&srsearch=" +
+            java.net.URLEncoder.encode(cleanTopic, "UTF-8") + "&srlimit=3&format=json"
+    val searchConn = (java.net.URL(searchUrl).openConnection() as java.net.HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 5000
+        readTimeout = 6000
+        setRequestProperty("User-Agent", "StudyRewardApp/1.0")
+    }
+    if (searchConn.responseCode != 200) return null
+    val searchJson = org.json.JSONObject(searchConn.inputStream.bufferedReader().use { it.readText() })
+    val hits = searchJson.optJSONObject("query")?.optJSONArray("search") ?: return null
+    if (hits.length() == 0) return null
+
+    val title = hits.getJSONObject(0).getString("title")
+
+    val extUrl = "https://$domain/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exsentences=$maxSentences&titles=" +
+            java.net.URLEncoder.encode(title, "UTF-8") + "&format=json"
+    val extConn = (java.net.URL(extUrl).openConnection() as java.net.HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 5000
+        readTimeout = 6000
+        setRequestProperty("User-Agent", "StudyRewardApp/1.0")
+    }
+    if (extConn.responseCode != 200) return null
+    val extJson = org.json.JSONObject(extConn.inputStream.bufferedReader().use { it.readText() })
+    val pages = extJson.optJSONObject("query")?.optJSONObject("pages") ?: return null
+    val keys = pages.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        val p = pages.optJSONObject(k)
+        val txt = p?.optString("extract", "")?.trim() ?: ""
+        if (txt.isNotBlank()) return title to txt
+    }
+    return null
+}
+
+fun fetchDuckDuckGoAnswer(query: String): String? {
+    return try {
+        val url = "https://api.duckduckgo.com/?q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&format=json&no_html=1&skip_disambig=1"
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 4000
+            readTimeout = 5000
+            setRequestProperty("User-Agent", "StudyRewardApp/1.0")
+        }
+        if (conn.responseCode != 200) return null
+        val json = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        val abs = json.optString("AbstractText", "").ifBlank { json.optString("Definition", "") }.trim()
+        if (abs.isNotBlank()) abs else null
+    } catch (_: Exception) { null }
+}
+
+fun callFreeGeminiApi(
+    apiKey: String,
+    history: List<MascotChatMessage>,
+    newQuestion: String,
+    sysPrompt: String
+): String? {
+    return try {
+        val contents = org.json.JSONArray()
+        for (m in history.takeLast(24)) {
+            val parts = org.json.JSONArray().put(org.json.JSONObject().put("text", m.text))
+            contents.put(org.json.JSONObject().put("role", if (m.isUser) "user" else "model").put("parts", parts))
+        }
+        contents.put(
+            org.json.JSONObject().put("role", "user").put(
+                "parts", org.json.JSONArray().put(org.json.JSONObject().put("text", newQuestion))
+            )
+        )
+        val body = org.json.JSONObject()
+            .put("system_instruction", org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", sysPrompt))))
+            .put("contents", contents)
+            .put("generationConfig", org.json.JSONObject().put("temperature", 0.7).put("maxOutputTokens", 700))
+
+        val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+        val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 8000
+            readTimeout = 15000
+            setRequestProperty("Content-Type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        if (conn.responseCode == 200) {
+            val resp = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val txt = resp.optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?.optJSONObject(0)
+                ?.optString("text", "")
+                ?.trim()
+            if (!txt.isNullOrBlank()) return txt
+        }
+        null
+    } catch (_: Exception) { null }
+}
+
+fun callFreeGroqApi(
+    apiKey: String,
+    history: List<MascotChatMessage>,
+    newQuestion: String,
+    sysPrompt: String
+): String? {
+    return try {
+        val msgs = org.json.JSONArray()
+        msgs.put(org.json.JSONObject().put("role", "system").put("content", sysPrompt))
+        for (m in history.takeLast(24)) {
+            msgs.put(org.json.JSONObject().put("role", if (m.isUser) "user" else "assistant").put("content", m.text))
+        }
+        msgs.put(org.json.JSONObject().put("role", "user").put("content", newQuestion))
+        val body = org.json.JSONObject()
+            .put("model", "llama-3.3-70b-versatile")
+            .put("messages", msgs)
+            .put("temperature", 0.7)
+            .put("max_tokens", 700)
+
+        val url = java.net.URL("https://api.groq.com/openai/v1/chat/completions")
+        val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 8000
+            readTimeout = 15000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        if (conn.responseCode == 200) {
+            val resp = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val txt = resp.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content", "")
+                ?.trim()
+            if (!txt.isNullOrBlank()) return txt
+        }
+        null
+    } catch (_: Exception) { null }
 }
 
 suspend fun queryLiveMascotAI(
+    ctx: Context,
     history: List<MascotChatMessage>,
     newQuestion: String,
-    mascotName: String
+    mascotName: String,
+    studiedSecs: Long = 0L,
+    goalMins: Long = 120L,
+    streak: Int = 0
 ): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-    // 1. Immediate arithmetic evaluation
-    solveMathExpression(newQuestion)?.let { return@withContext "$it\n\nNeed me to show the step-by-step breakdown?" }
+    val qRaw = newQuestion.trim()
+    val q = qRaw.lowercase()
+    val prefs = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+    val freeKey = (prefs.getString("ai_free_key", "") ?: "").trim()
 
-    // 2. Try free live LLM endpoint if online
-    try {
-        val encodedPrompt = java.net.URLEncoder.encode(
-            "You are $mascotName, an intelligent and friendly AI study assistant. Answer clearly, accurately, and concisely: $newQuestion",
-            "UTF-8"
-        )
-        val url = java.net.URL("https://text.pollinations.ai/$encodedPrompt")
-        val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 4000
-            readTimeout = 6000
-            setRequestProperty("User-Agent", "Mozilla/5.0")
+    val studiedMinsNow = studiedSecs / 60L
+    val sysPrompt = "You are $mascotName, a brilliant, encouraging, student-friendly AI tutor inside StudyReward. " +
+            "Student stats today: ${studiedMinsNow}m studied out of ${goalMins}m goal, streak: ${streak} days. " +
+            "Use clear structure, bullet points, step-by-step math, and remember the full conversation context."
+
+    // 1. Optional $0 Free-Tier API Key
+    if (freeKey.isNotBlank()) {
+        val llmResp = when {
+            freeKey.startsWith("gsk_") -> callFreeGroqApi(freeKey, history, qRaw, sysPrompt)
+            else -> callFreeGeminiApi(freeKey, history, qRaw, sysPrompt)
         }
-        if (conn.responseCode == 200) {
-            val responseText = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-            if (responseText.isNotBlank() && !responseText.contains("<!DOCTYPE") && responseText.length > 3) {
-                return@withContext responseText
+        if (!llmResp.isNullOrBlank()) return@withContext llmResp
+    }
+
+    // 2. Live Study Coach stats awareness
+    if (q.contains("how am i doing") || q.contains("my progress") || q.contains("my stats") || q.contains("how much did i study")) {
+        val rem = maxOf(0L, goalMins - studiedMinsNow)
+        val statusMsg = when {
+            goalMins > 0 && studiedMinsNow >= goalMins -> "YOU CRUSHED YOUR DAILY GOAL! 🎉 Keep the momentum going!"
+            studiedMinsNow > 0 -> "Only **${rem}m** left to hit your ${goalMins}m daily goal! You're on track!"
+            else -> "Today's study clock is at **0m** — let's knock out a quick 15-minute starter session right now!"
+        }
+        return@withContext "**Your Study Snapshot Today ($mascotName Check-In):**\n\n" +
+                "\u2022 **Studied today**: ${studiedMinsNow} minutes (Goal: ${goalMins}m)\n" +
+                "\u2022 **Current streak**: $streak day(s) 🔥\n\n$statusMsg"
+    }
+
+    if (q.contains("make me a study plan") || q.contains("study plan") || q.contains("study routine")) {
+        val rem = maxOf(30L, goalMins - studiedMinsNow)
+        return@withContext "**Smart Action Plan for Remaining ${rem}m Today** 📅\n\n" +
+                "1. **Block 1 (${minOf(50L, rem)}m)**: Hardest topic while willpower is highest.\n" +
+                "2. **Break (5-10m)**: Water + eyes away from screen.\n" +
+                "3. **Block 2**: Solve 10 practice questions / past paper numericals.\n" +
+                "4. **Final 15m**: Active recall blurting + review mistakes!"
+    }
+
+    // 3. Instant multi-step Math / Equation / Unit solver
+    solveMathExpression(qRaw)?.let { return@withContext it }
+
+    // 4. Conversational Greetings & Chat
+    if (q in listOf("hey", "hello", "hi", "heya", "yo", "sup", "namaste")) {
+        return@withContext "Hey!! $mascotName here! 🐾 Ready to learn? Ask me any topic from Science, Math, Coding, or History, paste an equation, or ask `'my progress'`!"
+    }
+    if (q.contains("who are you") || q.contains("what can you do")) {
+        return@withContext "I'm **$mascotName**, your study companion! Here's what I handle:\n" +
+                "\u2022 **Any Topic Lookup & Follow-ups** (Physics, Bio, Chem, History, CS — remembers what we're talking about!)\n" +
+                "\u2022 **Step-by-Step Equations & Math** (`2x + 5 = 17`, `x^2 - 5x + 6 = 0`, `15% of 240`, `(12+8)*3`)\n" +
+                "\u2022 **Explain Simpler / Deep Dive / Quiz Me** follow-ups on the active topic!\n" +
+                "\u2022 *(Optional)* Tap 🔑 above to link a free \$0 Gemini/Groq key for full tutor chat!"
+    }
+
+    // 5. Follow-up Intent Resolution using Context Window
+    val recentTopic = extractRecentTopic(history)
+    val isSimpler = q.contains("simpler") || q.contains("simple") || q.contains("easy") || q.contains("eli5") || q.contains("kid") || q.contains("confused") || q.contains("hindi")
+    val isMoreDetails = q.contains("more detail") || q.contains("elaborate") || q.contains("deep") || q.contains("explain more") || q == "more" || q == "why" || q == "how"
+    val isQuiz = q.contains("quiz") || q.contains("test me") || q.contains("practice question") || q.contains("mcq")
+    val isSummary = q.contains("summar") || q.contains("bullet") || q.contains("short") || q.contains("revise") || q.contains("points")
+    val isExample = q.contains("example") || q.contains("application") || q.contains("real life")
+
+    if (recentTopic != null && (isSimpler || isMoreDetails || isQuiz || isSummary || isExample)) {
+        when {
+            isQuiz -> {
+                val extract = try { fetchWikipediaStudyExtract(recentTopic, false, 3)?.second } catch (_: Exception) { null }
+                return@withContext "**Quick Active-Recall Challenge on $recentTopic** 🧠\n\n" +
+                        "1. Explain **$recentTopic** in your own 2 sentences *without* looking at notes.\n" +
+                        "2. What is the single main cause, formula, or mechanism behind it?\n" +
+                        "3. Give one real-world example of $recentTopic.\n\n" +
+                        (if (extract != null) "**Check your answer against key facts:**\n_${extract.take(260)}..._" else "Reply with your attempt and tell me when ready for the next topic!")
+            }
+            isSimpler -> {
+                val simpleRes = try { fetchWikipediaStudyExtract(recentTopic, true, 4) } catch (_: Exception) { null }
+                if (simpleRes != null) {
+                    return@withContext "**$recentTopic — Explained Simply (ELI10):** \u2728\n\n${simpleRes.second}\n\n_Want `'more details'` or `'quiz me'` on this?_"
+                }
+            }
+            isMoreDetails -> {
+                val deepRes = try { fetchWikipediaStudyExtract(recentTopic, false, 7) } catch (_: Exception) { null }
+                if (deepRes != null) {
+                    return@withContext "**Deep Dive: ${deepRes.first}** 🔍\n\n${deepRes.second}\n\n_Ask `'summarize'` for quick revision bullets!_"
+                }
+            }
+            isSummary -> {
+                val lastBot = history.lastOrNull { !it.isUser && it.text.length > 60 }?.text
+                if (lastBot != null) {
+                    val sentences = lastBot.replace("\n", " ").split(Regex("(?<=[.!?])\\s+")).filter { it.length > 15 }.take(4)
+                    return@withContext "**Quick Revision Summary ($recentTopic):** 📝\n\n" +
+                            sentences.joinToString("\n") { "\u2022 $it" }
+                }
+            }
+            isExample -> {
+                val exRes = try { fetchWikipediaStudyExtract("$recentTopic examples applications", false, 4) } catch (_: Exception) { null }
+                    ?: try { fetchWikipediaStudyExtract(recentTopic, true, 3) } catch (_: Exception) { null }
+                if (exRes != null) {
+                    return@withContext "**Practical Context for ${exRes.first}:** 💡\n\n${exRes.second}"
+                }
             }
         }
-    } catch (_: Exception) {}
+    }
 
-    // 3. Robust offline reasoning & knowledge engine
-    return@withContext smartLocalAIAnswer(newQuestion, mascotName)
+    // 6. Curated Instant Subject Knowledge Base
+    curatedTopicBank(q, mascotName)?.let {
+        return@withContext "$it\n\n_Tip: Ask `'explain simpler'`, `'more details'`, or `'quiz me'` next!_"
+    }
+
+    // 7. Live Free Online Knowledge Lookup
+    val searchPhrase = cleanQueryForSearch(qRaw).ifBlank { qRaw }
+    try {
+        val wikiRes = fetchWikipediaStudyExtract(searchPhrase, simpleMode = false, maxSentences = 5)
+        if (wikiRes != null) {
+            return@withContext "**${wikiRes.first}** 📚\n\n${wikiRes.second}\n\n_Need it simpler? Reply `'explain simpler'`, `'more details'`, or `'quiz me'`!_"
+        }
+    } catch (_: Exception) { }
+
+    try {
+        val ddgRes = fetchDuckDuckGoAnswer(searchPhrase)
+        if (ddgRes != null) {
+            return@withContext "**Quick Answer ($searchPhrase):** 💡\n\n$ddgRes\n\n_Ask follow-ups like `'explain simpler'` or `'summarize'`!_"
+        }
+    } catch (_: Exception) { }
+
+    return@withContext "I couldn't reach live Wikipedia right now (offline or very specific phrasing for \"$searchPhrase\").\n\n" +
+            "\u2022 Try asking a core concept name (e.g., *\"Thermodynamics\"*, *\"French Revolution\"*, *\"Binary Search\"*)\n" +
+            "\u2022 Or paste any math equation like `2x + 5 = 19` or `x^2 - 5x + 6 = 0`\n" +
+            "\u2022 Or tap the 🔑 icon above to plug in a **free \$0 Gemini / Groq API key** for unlimited AI tutoring!"
+}
+
+fun loadPersistedChat(ctx: Context, mascotName: String): List<MascotChatMessage> {
+    val prefs = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+    val raw = prefs.getString("mascot_chat_v2", null)
+    if (!raw.isNullOrBlank()) {
+        try {
+            val arr = org.json.JSONArray(raw)
+            val list = mutableListOf<MascotChatMessage>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(MascotChatMessage(o.getBoolean("u"), o.getString("t"), o.getString("tm")))
+            }
+            if (list.isNotEmpty()) return list
+        } catch (_: Exception) { }
+    }
+    return listOf(
+        MascotChatMessage(
+            isUser = false,
+            text = "Hi!! I'm **$mascotName**, your upgraded AI study buddy! 🐾\n\nI now keep a **30-message context window** across sessions, solve equations step-by-step, track your live study goal, and explain any topic! Ask me anything or tap `'Explain simpler'` / `'Quiz me'` after an answer!",
+            time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+        )
+    )
+}
+
+fun savePersistedChat(ctx: Context, messages: List<MascotChatMessage>) {
+    try {
+        val arr = org.json.JSONArray()
+        for (m in messages.takeLast(30)) {
+            arr.put(org.json.JSONObject().put("u", m.isUser).put("t", m.text).put("tm", m.time))
+        }
+        ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE).edit()
+            .putString("mascot_chat_v2", arr.toString()).apply()
+    } catch (_: Exception) { }
 }
 
 @Composable
 fun MascotAIAssistantDialog(
     mascotName: String,
     mascotType: MascotType,
+    studiedSecs: Long = 0L,
+    goalMins: Long = 120L,
+    streak: Int = 0,
     onDismiss: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE) }
     var query by remember { mutableStateOf("") }
-    var messages by remember {
-        mutableStateOf(
-            listOf(
-                MascotChatMessage(
-                    isUser = false,
-                    text = "Hi cutie! I'm $mascotName, your personal AI study assistant! 🌸✨ Ask me anything about your subjects, difficult concepts, formulas, memory tricks, or study routines! (｡♥‿♥｡)",
-                    time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
-                )
-            )
-        )
-    }
+    var messages by remember { mutableStateOf(loadPersistedChat(ctx, mascotName)) }
     var isThinking by remember { mutableStateOf(false) }
+    var showKeyConfig by remember { mutableStateOf(false) }
+    var keyDraft by remember { mutableStateOf(prefs.getString("ai_free_key", "") ?: "") }
+    var hasFreeKey by remember { mutableStateOf(keyDraft.isNotBlank()) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    val quickPills = listOf(
-        "🧠 Feynman Technique",
-        "🍅 Pomodoro Rules",
-        "⚡ Beat Procrastination",
-        "📐 Quadratic Formula",
-        "🔬 Mitochondria",
-        "🌱 Photosynthesis",
-        "💖 Give me motivation"
-    )
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            try { listState.animateScrollToItem(messages.size - 1) } catch (_: Exception) { }
+        }
+    }
+
+    val hasTopicHistory = remember(messages) { extractRecentTopic(messages) != null }
+    val quickPills = remember(hasTopicHistory) {
+        if (hasTopicHistory) {
+            listOf(
+                "\u2728 Explain simpler",
+                "🔍 More details",
+                "📝 Quiz me",
+                "📋 Summarize",
+                "📊 My progress",
+                "🧮 2x + 5 = 19"
+            )
+        } else {
+            listOf(
+                "📊 My progress",
+                "🧪 Cellular Respiration",
+                "🚀 Newton's Laws",
+                "🧮 x^2 - 5x + 6 = 0",
+                "🧠 Feynman Technique",
+                "📅 Study Plan"
+            )
+        }
+    }
 
     fun sendQuestion(userText: String) {
-        val q = userText.trim()
-        if (q.isBlank()) return
+        val cleanPill = userText.replace(Regex("^[\\u2600-\\u27BF\\ud83c-\\ud83f\\uDC00-\\uDFFF]+\\s*"), "").trim()
+        val q = cleanPill.ifBlank { userText.trim() }
+        if (q.isBlank() || isThinking) return
         val nowTime = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
         val currentHistory = messages
-        messages = messages + MascotChatMessage(isUser = true, text = q, time = nowTime)
+        val updatedWithUser = messages + MascotChatMessage(isUser = true, text = q, time = nowTime)
+        messages = updatedWithUser
+        savePersistedChat(ctx, updatedWithUser)
         query = ""
         isThinking = true
 
         scope.launch {
-            try { listState.animateScrollToItem(messages.size - 1) } catch (e: Exception) { }
-            val answer = queryLiveMascotAI(currentHistory, q, mascotName)
-            messages = messages + MascotChatMessage(isUser = false, text = answer, time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date()))
+            val answer = queryLiveMascotAI(ctx, currentHistory, q, mascotName, studiedSecs, goalMins, streak)
+            val updatedFull = updatedWithUser + MascotChatMessage(
+                isUser = false,
+                text = answer,
+                time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+            )
+            messages = updatedFull
+            savePersistedChat(ctx, updatedFull)
             isThinking = false
-            try { listState.animateScrollToItem(messages.size - 1) } catch (e: Exception) { }
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f),
-            shape = RoundedCornerShape(24.dp),
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface
         ) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
-                // Header
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                        MascotCanvas(type = mascotType, mood = MascotMood.CHEERING, modifier = Modifier.size(38.dp))
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                        MascotCanvas(type = mascotType, mood = MascotMood.CHEERING, modifier = Modifier.size(36.dp))
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("$mascotName AI Study Assistant ✨", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text("Online & ready to help you learn! 🌸", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        Text("$mascotName Study AI", fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, softWrap = false)
+                        Text(
+                            if (hasFreeKey) "Free LLM + 30-Turn Memory" else "Smart Free Tutor \u2022 ${messages.size}/30 Memory",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Text("✕", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "🔑",
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (hasFreeKey) Color(0xFF10B981).copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { showKeyConfig = !showKeyConfig }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "New",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                prefs.edit().remove("mascot_chat_v2").apply()
+                                messages = loadPersistedChat(ctx, mascotName)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Text("\u2715", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (showKeyConfig) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Optional \$0 Free-Tier AI Key (Gemini / Groq)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Works completely free without any key via Wikipedia + Math Engine. For full generative tutoring at \$0, paste a free key from aistudio.google.com or console.groq.com:",
+                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = keyDraft,
+                                    onValueChange = { keyDraft = it },
+                                    placeholder = { Text("AIza... or gsk_...", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Button(onClick = {
+                                    prefs.edit().putString("ai_free_key", keyDraft.trim()).apply()
+                                    hasFreeKey = keyDraft.trim().isNotBlank()
+                                    showKeyConfig = false
+                                    Toast.makeText(ctx, if (hasFreeKey) "Free LLM key saved!" else "Switched to zero-key engine", Toast.LENGTH_SHORT).show()
+                                }, shape = RoundedCornerShape(12.dp)) {
+                                    Text("Save", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
                     }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Quick Suggestion Pills
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -623,20 +1156,20 @@ fun MascotAIAssistantDialog(
                     quickPills.forEach { pill ->
                         Text(
                             pill,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
                                 .clickable { sendQuestion(pill) }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }
 
-                // Chat Messages
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp)
@@ -651,7 +1184,7 @@ fun MascotAIAssistantDialog(
                             }
                             Column(
                                 modifier = Modifier
-                                    .widthIn(max = 280.dp)
+                                    .widthIn(max = 290.dp)
                                     .clip(RoundedCornerShape(
                                         topStart = 16.dp, topEnd = 16.dp,
                                         bottomStart = if (msg.isUser) 16.dp else 4.dp,
@@ -666,7 +1199,7 @@ fun MascotAIAssistantDialog(
                                 Text(
                                     msg.text,
                                     fontSize = 13.sp,
-                                    lineHeight = 18.sp,
+                                    lineHeight = 19.sp,
                                     color = if (msg.isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
@@ -681,7 +1214,7 @@ fun MascotAIAssistantDialog(
                     if (isThinking) {
                         item {
                             Text(
-                                "$mascotName is thinking... ✨",
+                                "$mascotName is thinking... \u2728",
                                 fontSize = 12.sp,
                                 fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                                 color = MaterialTheme.colorScheme.primary,
@@ -691,27 +1224,26 @@ fun MascotAIAssistantDialog(
                     }
                 }
 
-                // Input Row
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("Ask anything about your studies... 🌸", fontSize = 13.sp) },
+                        placeholder = { Text("Ask any topic, equation, or 'explain simpler'...", fontSize = 13.sp) },
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp)
+                        maxLines = 4,
+                        shape = RoundedCornerShape(22.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { sendQuestion(query) },
                         shape = CircleShape,
                         enabled = query.isNotBlank() && !isThinking,
-                        contentPadding = PaddingValues(10.dp)
+                        contentPadding = PaddingValues(12.dp)
                     ) {
-                        Text("🚀", fontSize = 16.sp)
+                        Text("\u27a4", fontSize = 16.sp)
                     }
                 }
             }
@@ -858,6 +1390,9 @@ fun InteractiveMascotCard(
         MascotAIAssistantDialog(
             mascotName = name,
             mascotType = type,
+            studiedSecs = studiedSecs,
+            goalMins = goalMins,
+            streak = streak,
             onDismiss = { showAIDialog = false }
         )
     }
@@ -2364,6 +2899,7 @@ fun Main(
     var subjects by remember { mutableStateOf(listOf<Subject>()) }
     var tasks by remember { mutableStateOf(listOf<TaskItem>()) }
     var today by remember { mutableStateOf(mapOf<String, Long>()) }
+    var todaySessions by remember { mutableStateOf(listOf<Sess>()) }
     var tab by remember { mutableStateOf(0) }
     var running by remember { mutableStateOf<String?>(null) }
     var secs by remember { mutableStateOf(0) }
@@ -2427,11 +2963,18 @@ fun Main(
         }.timeInMillis
         val r3 = me.collection("sessions").whereGreaterThanOrEqualTo("at", start).addSnapshotListener { snap, _ ->
             val m = mutableMapOf<String, Long>()
-            snap?.documents?.forEach {
-                val s = it.getString("subject") ?: ""
-                m[s] = (m[s] ?: 0L) + (it.getLong("seconds") ?: 0L)
+            val sList = mutableListOf<Sess>()
+            snap?.documents?.forEach { doc ->
+                val subj = doc.getString("subject") ?: ""
+                val secsVal = doc.getLong("seconds") ?: 0L
+                val atVal = doc.getLong("at") ?: start
+                if (secsVal > 0L) {
+                    m[subj] = (m[subj] ?: 0L) + secsVal
+                    sList.add(Sess(doc.id, subj, secsVal, atVal))
+                }
             }
             today = m
+            todaySessions = sList.sortedByDescending { it.at }
         }
         val r5 = me.collection("spends").whereGreaterThanOrEqualTo("at", start).addSnapshotListener { snap, _ ->
             spent = snap?.documents?.sumOf { it.getLong("seconds") ?: 0L } ?: 0L
@@ -2654,10 +3197,12 @@ fun Main(
         if (provisional) { secs = 0; provisional = false; autoSlot = null }  // unconfirmed timetable time is discarded
         if (r != null && secs > 0) {
             val sSecs = secs.toLong()
-            // Instantly update local today map so screen time left updates on this exact frame!
+            val nowMs = System.currentTimeMillis()
+            // Instantly update local today map & session list so screen time left and ledger update on this exact frame!
             today = today.toMutableMap().apply { put(r, (get(r) ?: 0L) + sSecs) }
+            todaySessions = (listOf(Sess("local_$nowMs", r, sSecs, nowMs)) + todaySessions).sortedByDescending { it.at }
             me.collection("sessions").add(
-                mapOf("subject" to r, "seconds" to sSecs, "at" to System.currentTimeMillis()))
+                mapOf("subject" to r, "seconds" to sSecs, "at" to nowMs))
         }
         secs = 0
     }
@@ -2770,6 +3315,9 @@ fun Main(
             baseMins = base,
             rate = rate,
             todayStudy = today,
+            todaySessions = todaySessions,
+            activeSubject = if (!provisional) running else null,
+            activeStudySecs = if (!provisional) secs else 0,
             tasks = tasks,
             giftSecs = giftSecs,
             spends = todaySpends,
@@ -3101,7 +3649,8 @@ data class LedgerItem(
     val deltaMins: Int,
     val icon: String,
     val isEarned: Boolean,
-    val timeStr: String
+    val timeStr: String,
+    val deltaText: String = ""
 )
 
 @Composable
@@ -3109,6 +3658,9 @@ fun RewardLedgerDialog(
     baseMins: Int,
     rate: Int,
     todayStudy: Map<String, Long>,
+    todaySessions: List<Sess>,
+    activeSubject: String? = null,
+    activeStudySecs: Int = 0,
     tasks: List<TaskItem>,
     giftSecs: Long,
     spends: List<SpendEntry>,
@@ -3126,56 +3678,108 @@ fun RewardLedgerDialog(
         items.add(dayStart to LedgerItem("Daily Free Allowance", "Base daily screen time", baseMins, "🎁", true, "12:00 AM"))
     }
 
-    // 2. Study Sessions
-    todayStudy.forEach { (subject, secs) ->
-        if (secs > 0) {
-            val earnedMins = ((secs * rate) / 3600).toInt()
-            val timeLabel = timeFmt.format(java.util.Date(dayStart + secs * 1000L))
-            items.add((dayStart + secs * 1000L) to LedgerItem(
-                "$subject Study",
-                "${secs / 60}m studied (${rate}m rate)",
-                earnedMins,
-                "📚",
-                true,
-                timeLabel
-            ))
+    // 2. Individual Timestamped Study Sessions (real completion timestamp `s.at`)
+    if (todaySessions.isNotEmpty()) {
+        todaySessions.forEach { s ->
+            if (s.secs > 0L) {
+                val earnedSecs = (s.secs * rate) / 60L
+                val earnedMins = (earnedSecs / 60L).toInt()
+                val startAt = maxOf(dayStart, s.at - s.secs * 1000L)
+                val startStr = timeFmt.format(java.util.Date(startAt))
+                val endStr = timeFmt.format(java.util.Date(s.at))
+                val timeLabel = if (startStr == endStr) endStr else "$startStr - $endStr"
+                val durStr = if (s.secs >= 60L) "${s.secs / 60}m ${s.secs % 60}s studied" else "${s.secs}s studied"
+                val dTxt = if (earnedMins > 0) "+${earnedMins}m" else if (earnedSecs > 0L) "+${earnedSecs}s" else "+0m"
+                items.add(s.at to LedgerItem(
+                    "${s.subject} Study",
+                    "$durStr (${rate}m/hr rate)",
+                    earnedMins,
+                    "📚",
+                    true,
+                    timeLabel,
+                    dTxt
+                ))
+            }
         }
+    } else {
+        todayStudy.forEach { (subject, secs) ->
+            if (secs > 0) {
+                val earnedSecs = (secs * rate) / 60L
+                val earnedMins = (earnedSecs / 60L).toInt()
+                val dTxt = if (earnedMins > 0) "+${earnedMins}m" else if (earnedSecs > 0L) "+${earnedSecs}s" else "+0m"
+                items.add(dayStart to LedgerItem(
+                    "$subject Study",
+                    "${secs / 60}m studied (${rate}m/hr rate)",
+                    earnedMins,
+                    "📚",
+                    true,
+                    "Today",
+                    dTxt
+                ))
+            }
+        }
+    }
+
+    // Active Study Session currently running live
+    if (activeSubject != null && activeStudySecs > 0) {
+        val earnedSecs = (activeStudySecs.toLong() * rate) / 60L
+        val earnedMins = (earnedSecs / 60L).toInt()
+        val nowMs = System.currentTimeMillis()
+        val startStr = timeFmt.format(java.util.Date(maxOf(dayStart, nowMs - activeStudySecs * 1000L)))
+        val dTxt = if (earnedMins > 0) "+${earnedMins}m" else if (earnedSecs > 0L) "+${earnedSecs}s" else "+0m"
+        items.add(nowMs to LedgerItem(
+            "Studying: $activeSubject",
+            "${activeStudySecs / 60}m ${activeStudySecs % 60}s live (${rate}m/hr rate)",
+            earnedMins,
+            "🔥",
+            true,
+            "$startStr - Now",
+            dTxt
+        ))
     }
 
     // 3. Completed Wellness & Physical Quests (+1.5x bonus)
     tasks.filter { it.kind == "reward" && it.doneAt >= dayStart }.forEach { t ->
         val earnedMins = (t.reward / 60).toInt()
         val timeLabel = timeFmt.format(java.util.Date(t.doneAt))
-        items.add(t.doneAt to LedgerItem(t.title, "Quest completed (+1.5x bonus)", earnedMins, "🍬", true, timeLabel))
+        items.add(t.doneAt to LedgerItem(t.title, "Quest completed (+1.5x bonus)", earnedMins, "⚡", true, timeLabel))
     }
 
     // 4. Squad Gifts
     if (giftSecs > 0) {
         val giftMins = (giftSecs / 60).toInt()
-        items.add((dayStart + 2) to LedgerItem("Squad Screen Time Gift", "Approved by study squad", giftMins, "💖", true, "Today"))
+        items.add((dayStart + 2) to LedgerItem("Squad Screen Time Gift", "Approved by study squad", giftMins, "🤝", true, "Today"))
     }
 
-    // 5. Spends
+    // 5. Spends (real spend timestamps & durations)
     spends.forEach { s ->
-        val spentMins = maxOf(1, (s.seconds / 60).toInt())
-        val (reasonText, icon) = when (s.reason) {
-            "emergency" -> "Emergency Unlock Bypass" to "🚨"
-            "revive" -> "Streak Revive Cost" to "❤️‍🩹"
-            else -> "Unlocked App Usage" to "📱"
+        val spentMins = (s.seconds / 60).toInt()
+        val (reasonText, icon, showRange) = when (s.reason) {
+            "emergency" -> Triple("Emergency Unlock Bypass", "🔓", false)
+            "revive" -> Triple("Streak Revive Cost", "❤️‍🩹", false)
+            else -> Triple("Unlocked App Usage", "📱", true)
         }
-        val timeLabel = timeFmt.format(java.util.Date(s.at))
-        items.add(s.at to LedgerItem(reasonText, "Deducted from balance", -spentMins, icon, false, timeLabel))
+        val endStr = timeFmt.format(java.util.Date(s.at))
+        val timeLabel = if (showRange && s.seconds >= 60L) {
+            val startStr = timeFmt.format(java.util.Date(maxOf(dayStart, s.at - s.seconds * 1000L)))
+            if (startStr == endStr) endStr else "$startStr - $endStr"
+        } else endStr
+        val dTxt = if (spentMins > 0) "-${spentMins}m" else "-${s.seconds}s"
+        val subTxt = if (s.seconds >= 60L) "${s.seconds / 60}m ${s.seconds % 60}s used from balance" else "${s.seconds}s used from balance"
+        items.add(s.at to LedgerItem(reasonText, subTxt, -maxOf(1, spentMins), icon, false, timeLabel, dTxt))
     }
 
     // 6. Currently Active Playtime
     if (usingSecs > 0) {
-        val activeMins = maxOf(1, (usingSecs / 60).toInt())
-        items.add(System.currentTimeMillis() to LedgerItem("Active Playtime", "Current session in progress", -activeMins, "⏳", false, "Now"))
+        val activeMins = (usingSecs / 60).toInt()
+        val dTxt = if (activeMins > 0) "-${activeMins}m" else "-${usingSecs}s"
+        items.add(System.currentTimeMillis() to LedgerItem("Active Playtime", "Current session in progress", -maxOf(1, activeMins), "🎮", false, "Now", dTxt))
     }
 
     val sortedItems = items.sortedByDescending { it.first }.map { it.second }
-    val totalEarned = (baseMins + todayStudy.values.sum() * rate / 3600 + tasks.filter { it.kind == "reward" && it.doneAt >= dayStart }.sumOf { it.reward } / 60 + giftSecs / 60).toInt()
-    val totalSpent = (spends.sumOf { it.seconds } / 60 + usingSecs / 60).toInt()
+    val totalStudySecsAll = todayStudy.values.sum() + activeStudySecs
+    val totalEarned = (baseMins + (totalStudySecsAll * rate) / 3600 + tasks.filter { it.kind == "reward" && it.doneAt >= dayStart }.sumOf { it.reward } / 60 + giftSecs / 60).toInt()
+    val totalSpent = ((spends.sumOf { it.seconds } + usingSecs) / 60).toInt()
 
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
@@ -9748,6 +10352,45 @@ class BlockerService : AccessibilityService() {
     override fun onInterrupt() {}
 }
 
+data class LockMeme(val resId: Int, val quote: String, val tag: String)
+
+fun getLockMemes(): List<LockMeme> = listOf(
+    LockMeme(R.drawable.meme_01_alakh, "Kyu nahi ho rahi padhai?", "Alakh Sir Reality Check"),
+    LockMeme(R.drawable.meme_02_munna_ias, "Abey padhai-likhai mein dhyan lagao, IAS-YAS bano!", "Munna Bhaiya"),
+    LockMeme(R.drawable.meme_03_padh_le_ghar, "Padh le bhai, yeh sab karne se ghar nahi chalta.", "Desi Reality Check"),
+    LockMeme(R.drawable.meme_04_ramadhir, "Beta, tumse na ho payega (agar phone nahi rakha toh).", "Ramadhir Singh"),
+    LockMeme(R.drawable.meme_05_sharmaji, "Sharmaji ke bete ko dekho, aur ek tu hai.", "Compare Alert"),
+    LockMeme(R.drawable.meme_06_piche_dekho, "Chup chap padh le warna... Piche dekh, piche!", "Focus Police"),
+    LockMeme(R.drawable.meme_07_kbc_dhanrashi, "Kya kijiyega itni dhanrashi (free time) ka?", "KBC Focus Check"),
+    LockMeme(R.drawable.meme_08_ashneer_kya, "Bhai kya kar raha hai tu?", "Ashneer Callout"),
+    LockMeme(R.drawable.meme_09_doglapan, "Yeh sab doglapan hai! Study timer chalu karke yahan?", "Ashneer Grover"),
+    LockMeme(R.drawable.meme_10_baburao, "Utha le re baba, mereko nahi, iske phone ko utha le!", "Baburao"),
+    LockMeme(R.drawable.meme_11_jethalal, "Band kar, band kar! Abhi isi waqt band kar!", "Jethalal Alert"),
+    LockMeme(R.drawable.meme_12_chhoti_bachi, "Chhoti bacchi ho kya? Samajh nahi aata padhne baithe ho?", "Heropanti Taunt"),
+    LockMeme(R.drawable.meme_13_mom_phone, "Phone mein ghusa rehta hai poora din!", "Mom Radar Activated"),
+    LockMeme(R.drawable.meme_14_ruko_zara, "Ruk ja, tham ja, saans le le. Wapas padhne baith!", "Hindustani Bhau"),
+    LockMeme(R.drawable.meme_15_bhau_nikal, "Nikal, pehli fursat mein is app se nikal!", "Strict Exit"),
+    LockMeme(R.drawable.meme_16_dad_fire, "Yeh jo haath mein phone hai na, aag laga dunga!", "Dad Energy"),
+    LockMeme(R.drawable.meme_17_arnab_kuchbhi, "Kuch bhi?! 'Bas 2 minute' bolke poora din waste!", "Arnab Debate"),
+    LockMeme(R.drawable.meme_18_time_barbad, "Time barbaad! Apne goals yaad kar bhai.", "Waste Alert"),
+    LockMeme(R.drawable.meme_19_aaj_kamayenga, "Aaj padhega toh kal kamayenga!", "Future Grind"),
+    LockMeme(R.drawable.meme_20_aukat, "Aukat dikha di phone ne. Focus streak khatam mat kar!", "Wake Up Call"),
+    LockMeme(R.drawable.meme_21_panvel, "Jaldi band kar, kal subah exam dene nikalna hai!", "Exam Countdown"),
+    LockMeme(R.drawable.meme_22_two_hours, "Pichle 2 ghante se 'bas 5 minute' bol raha hai.", "Time Trap"),
+    LockMeme(R.drawable.meme_23_reels_cgpa, "Exam hall mein yeh Reels nahi aayengi!", "Exam Reality"),
+    LockMeme(R.drawable.meme_24_drake_cgpa, "Reels scroll karne se CGPA nahi badhta.", "Priority Check"),
+    LockMeme(R.drawable.meme_25_cat_screentime, "Screen time dekh kar sharam aa rahi hai!", "2 AM Judgment"),
+    LockMeme(R.drawable.meme_26_cheems_padhle, "Padh le bhai.", "Cheems Silent Stare"),
+    LockMeme(R.drawable.meme_27_staring_cat, "Kya dekh raha hai? Band kar.", "No Excuses"),
+    LockMeme(R.drawable.meme_28_phir_aa_gaya, "Phir aa gaya? Abhi toh band kiya tha!", "Repeat Offender"),
+    LockMeme(R.drawable.meme_29_pankaj_topper, "Bada aaya topper banne.", "Guruji Stares"),
+    LockMeme(R.drawable.meme_30_syllabus, "Wapas ja, syllabus bacha hai!", "Syllabus Warning"),
+    LockMeme(R.drawable.meme_31_control_uday, "Control Uday, Control! App close kar.", "Willpower Check"),
+    LockMeme(R.drawable.meme_32_kya_milta, "Kya milta hai tujhe ye sab karke?", "Deep Question"),
+    LockMeme(R.drawable.meme_33_aayein, "Aayein? Padhai bhool gaya kya?", "Memory Check"),
+    LockMeme(R.drawable.meme_34_khatam_tata, "Khatam! Tata! Bye Bye! Back to StudyReward.", "Distraction Ended")
+)
+
 class BlockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -9757,36 +10400,169 @@ class BlockActivity : ComponentActivity() {
         val title = when (why) {
             "shorts" -> "Shorts are blocked"
             "reels" -> "Instagram Reels are blocked"
-            "exam" -> "Exam Mode Active 🎯"
+            "exam" -> "Exam Mode Active 🛡️"
             "notstudy" -> "That doesn't look like a study video"
             else -> "$label is locked"
         }
         val body = when (why) {
             "shorts" -> "Scrolling Shorts is blocked in StudyReward. Normal videos still work."
-            "reels" -> "Instagram Reels doomscrolling is blocked to protect your study focus. DMs and chats still work!"
+            "reels" -> "Instagram Reels doomscrolling is blocked to protect your study focus."
             "exam" -> "Exam Mode is active. Distracting apps stay locked until your exam period concludes!"
-            "notstudy" -> "Videos from study channels on your list, or with study words in the title, keep playing. " +
-                    "If this one is for studying, add its channel in StudyReward > App blocking."
-            else -> "Study to earn screen time, then press Use in StudyReward when you want to spend it."
+            "notstudy" -> "Videos from study channels on your list, or with study words in the title, keep playing."
+            else -> "Study to earn screen time, then press Playtime! in StudyReward when you want to spend it."
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                        val prefs = getSharedPreferences("prefs", MODE_PRIVATE)
-                        val mType = MascotType.fromId(prefs.getString("mascot_type", "mochi") ?: "mochi")
-                        val mName = prefs.getString("mascot_name", "Mochi") ?: "Mochi"
-                        MascotCanvas(type = mType, mood = MascotMood.TIRED, modifier = Modifier.size(96.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text("$mName says this app is locked! Earn screen time by studying.", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
-                        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 16.dp))
-                        Button(onClick = {
-                            startActivity(Intent(this@BlockActivity, MainActivity::class.java))
-                            finish()
-                        }) { Text("Open StudyReward") }
-                        TextButton(onClick = { finish() }) { Text("Close") }
+                val prefs = remember { getSharedPreferences("prefs", MODE_PRIVATE) }
+                val useMemes = remember { prefs.getBoolean("blk_memes", true) }
+                val mType = remember { MascotType.fromId(prefs.getString("mascot_type", "mochi") ?: "mochi") }
+                val mName = remember { prefs.getString("mascot_name", "Mochi") ?: "Mochi" }
+                val memeList = remember { getLockMemes() }
+                var memeIdx by remember { mutableStateOf(kotlin.random.Random.nextInt(memeList.size)) }
+                val currentMeme = memeList[memeIdx]
+
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF0E0F16)) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        if (useMemes) {
+                            // Mascot tucked neatly in the top-right corner
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color(0xFF1C1E2B),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF383C57)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 12.dp, end = 16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    MascotCanvas(type = mType, mood = MascotMood.TIRED, modifier = Modifier.size(34.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "$mName watching",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFC4B5FD),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                                    .padding(top = 44.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFEF4444).copy(alpha = 0.16f),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        title,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFCA5A5),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+
+                                Spacer(Modifier.height(14.dp))
+
+                                // Interactive Meme Card
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = Color(0xFF1A1C28),
+                                    border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF7C3AED).copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { memeIdx = (memeIdx + 1) % memeList.size }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = currentMeme.resId),
+                                            contentDescription = currentMeme.quote,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 170.dp, max = 270.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color.Black)
+                                        )
+                                        Spacer(Modifier.height(12.dp))
+                                        Text(
+                                            "“${currentMeme.quote}”",
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 25.sp
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "${currentMeme.tag}  •  Tap card for next meme",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFFA78BFA),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    body,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF9CA3AF),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                                Spacer(Modifier.height(18.dp))
+
+                                Button(
+                                    onClick = {
+                                        startActivity(Intent(this@BlockActivity, MainActivity::class.java))
+                                        finish()
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth(0.78f).height(48.dp)
+                                ) {
+                                    Text("Open StudyReward", fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, softWrap = false)
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                TextButton(onClick = { finish() }) {
+                                    Text("Close", color = Color(0xFF9CA3AF), maxLines = 1, softWrap = false)
+                                }
+                            }
+                        } else {
+                            // Classic Mascot Lock View (if user turns off memes in settings)
+                            Column(
+                                Modifier.fillMaxSize().padding(32.dp),
+                                Arrangement.Center,
+                                Alignment.CenterHorizontally
+                            ) {
+                                MascotCanvas(type = mType, mood = MascotMood.TIRED, modifier = Modifier.size(96.dp))
+                                Spacer(Modifier.height(12.dp))
+                                Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                Text("$mName says this app is locked! Earn screen time by studying.", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                                Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 16.dp))
+                                Button(onClick = {
+                                    startActivity(Intent(this@BlockActivity, MainActivity::class.java))
+                                    finish()
+                                }) { Text("Open StudyReward") }
+                                TextButton(onClick = { finish() }) { Text("Close") }
+                            }
+                        }
                     }
                 }
             }
@@ -10413,6 +11189,14 @@ fun BlockingScreen(canAfford: Boolean, onEmergency: () -> Boolean, onBack: () ->
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Also block all games", Modifier.weight(1f))
                 Switch(games, { games = it; prefs.edit().putBoolean("blk_games", it).apply() })
+            }
+            var memeLock by remember { mutableStateOf(prefs.getBoolean("blk_memes", true)) }
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Viral Meme Lock Screen 🔥", fontWeight = FontWeight.Medium)
+                    Text("Shows Alakh Sir, Ashneer & desi reality-check memes on blocked apps", fontSize = 12.sp, color = grey)
+                }
+                Switch(memeLock, { memeLock = it; prefs.edit().putBoolean("blk_memes", it).apply() })
             }
 
             // Instagram Reels Dedicated Block
